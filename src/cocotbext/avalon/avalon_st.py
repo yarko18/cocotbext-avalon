@@ -114,6 +114,7 @@ class AvalonSTFrame:
             self.tx_complete = tx_complete
 
     def handle_tx_complete(self):
+        """Notify on completion or abort; sim_time_end is None on abort."""
         if isinstance(self.tx_complete, Event):
             self.tx_complete.set(self)
         elif callable(self.tx_complete):
@@ -686,7 +687,11 @@ class AvalonSTSource(AvalonSTBase, AvalonSTPause):
             self._drive_idle(0)
 
             if self.current_frame:
-                self.log.warning("Flushed transmit frame during reset: %s", self.current_frame)
+                self.log.warning(
+                    "Flushed transmit frame during reset (%d symbols)",
+                    len(self.current_frame),
+                )
+                self.log.debug("Flushed transmit frame: %s", self.current_frame)
                 self.current_frame.handle_tx_complete()
                 self.current_frame = None
 
@@ -782,7 +787,11 @@ class AvalonSTSource(AvalonSTBase, AvalonSTPause):
                 self._reset_ready_state()
 
                 if self.current_frame:
-                    self.log.warning("Flushed transmit frame during reset: %s", self.current_frame)
+                    self.log.warning(
+                        "Flushed transmit frame during reset (%d symbols)",
+                        len(self.current_frame),
+                    )
+                    self.log.debug("Flushed transmit frame: %s", self.current_frame)
                     self.current_frame.handle_tx_complete()
                     self.current_frame = None
 
