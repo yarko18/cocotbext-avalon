@@ -33,7 +33,7 @@ Issues = "https://github.com/yarko18/cocotbext-avalon/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]
-include = ["cocotbext.*"]
+include = ["cocotbext", "cocotbext.*"]
 namespaces = true
 
 [build-system]
