@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import logging
+from random import Random
+from types import SimpleNamespace
 
 import pytest
 
@@ -9,7 +11,9 @@ from cocotbext.avalon import (
     AvalonFormat,
     AvalonMMBus,
     AvalonMMMasterBFM,
+    AvalonMMMemoryBFM,
     AvalonSTFrame,
+    AvalonSTSource,
 )
 
 
@@ -58,3 +62,48 @@ def test_master_packet_log_level_accepts_string():
 def test_master_packet_log_level_rejects_unknown_string():
     with pytest.raises(ValueError, match="Unknown log level"):
         AvalonMMMasterBFM(_bus(), clock=object(), packet_log_level="verbose")
+
+
+def test_memory_rng():
+    """An explicit memory RNG continues its stream after pauses are re-enabled."""
+    memory = SimpleNamespace(
+        read=lambda address, count: bytes(count),
+        write=lambda address, data: None,
+    )
+    bfm = AvalonMMMemoryBFM(
+        _bus(), clock=object(), memory=memory, randomize=True, rng=Random(123),
+    )
+    expected = Random(123)
+
+    assert [bfm._next_waitrequest() for _ in range(32)] == [
+        expected.random() < 0.25 for _ in range(32)
+    ]
+    bfm.set_randomize(False)
+    bfm.set_randomize(True)
+    assert [bfm._next_waitrequest() for _ in range(32)] == [
+        expected.random() < 0.25 for _ in range(32)
+    ]
+
+
+def test_source_rng():
+    """Random idle data and every sideband come from the supplied stream."""
+    bus = SimpleNamespace(
+        data=_Signal(16), valid=_Signal(1), startofpacket=_Signal(1),
+        endofpacket=_Signal(1), empty=_Signal(2), error=_Signal(2), channel=_Signal(3),
+    )
+    source = SimpleNamespace(
+        bus=bus, width=16, symbols_per_beat=4, idle_value="random", rng=Random(123),
+        has_valid=True, has_sop=True, has_eop=True, has_empty=True,
+        has_error=True, has_channel=True,
+    )
+    expected = Random(123)
+
+    for _ in range(8):
+        AvalonSTSource._drive_idle(source)
+        assert bus.valid.value == 0
+        assert bus.data.value == expected.getrandbits(16)
+        assert bus.startofpacket.value == expected.getrandbits(1)
+        assert bus.endofpacket.value == expected.getrandbits(1)
+        assert bus.empty.value == expected.randrange(0, 4)
+        assert bus.error.value == expected.getrandbits(2)
+        assert bus.channel.value == expected.getrandbits(3)

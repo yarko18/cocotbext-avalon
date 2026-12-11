@@ -6,7 +6,7 @@
 from collections import deque
 from dataclasses import dataclass
 import logging
-from random import random
+import random
 from typing import Callable
 
 import cocotb
@@ -86,9 +86,10 @@ def _read_bool(signal, name, default=False, label=None):
     return bool(_read_int(signal, name, int(default), label=label))
 
 
-def _random_pause_generator(probability=0.25):
+def _random_pause_generator(probability=0.25, *, rng=None):
+    rng = random if rng is None else rng
     while True:
-        yield random() < probability
+        yield rng.random() < probability
 
 
 def _normalize_log_level(level):
@@ -560,7 +561,8 @@ class AvalonMMSlaveBFM:
     byteenable, waitrequest backpressure, variable-latency read responses, and
     multiple queued in-order read responses.  Read and write data storage is
     delegated to ``read_word`` and ``write_word`` methods so subclasses can
-    connect any backing store.
+    connect any backing store. An optional Python ``rng`` supplies random
+    wait states; otherwise the global Python generator is used.
     """
 
     def __init__(
@@ -578,6 +580,7 @@ class AvalonMMSlaveBFM:
         packet_logging=False,
         packet_log_level=logging.INFO,
         randomize=False,
+        rng=None,
     ):
         self.bus = bus
         self.clock = clock
@@ -592,6 +595,7 @@ class AvalonMMSlaveBFM:
         self.packet_logging = bool(packet_logging)
         self.packet_log_level = _normalize_log_level(packet_log_level)
         self.randomize = bool(randomize)
+        self.rng = rng
 
         if self.read_latency < 0:
             raise ValueError(
@@ -635,7 +639,9 @@ class AvalonMMSlaveBFM:
         self._write_burst_index = 0
         self._write_burst_remaining = 0
         self._pause = False
-        self._pause_generator = _random_pause_generator() if self.randomize else None
+        self._pause_generator = (
+            _random_pause_generator(rng=self.rng) if self.randomize else None
+        )
         self._task = None
         self._waitrequest_asserted = False
         self._drive_cache = {}
@@ -663,7 +669,9 @@ class AvalonMMSlaveBFM:
 
     def set_randomize(self, enable):
         self.randomize = bool(enable)
-        self.set_pause_generator(_random_pause_generator() if self.randomize else None)
+        self.set_pause_generator(
+            _random_pause_generator(rng=self.rng) if self.randomize else None
+        )
 
     def set_packet_logging(self, enable, level=None):
         self.packet_logging = bool(enable)

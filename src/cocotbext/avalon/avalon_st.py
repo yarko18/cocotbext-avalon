@@ -589,6 +589,8 @@ class AvalonSTPause:
 
 
 class AvalonSTSource(AvalonSTBase, AvalonSTPause):
+    """Drive frames, optionally using an explicit Python RNG for idle values."""
+
     _type = "source"
 
     _init_x = True
@@ -607,10 +609,12 @@ class AvalonSTSource(AvalonSTBase, AvalonSTPause):
         packets=None,
         idle_value="x",
         *args,
+        rng=None,
         **kwargs,
     ):
         self._init_pause()
         self.idle_value = idle_value
+        self.rng = random if rng is None else rng
 
         super().__init__(
             bus,
@@ -723,18 +727,18 @@ class AvalonSTSource(AvalonSTBase, AvalonSTPause):
                 self.bus.channel.value = "x" * len(self.bus.channel)
 
         elif idle_value == "random":
-            self.bus.data.value = random.getrandbits(self.width)
+            self.bus.data.value = self.rng.getrandbits(self.width)
 
             if self.has_sop:
-                self.bus.startofpacket.value = random.getrandbits(len(self.bus.startofpacket))
+                self.bus.startofpacket.value = self.rng.getrandbits(len(self.bus.startofpacket))
             if self.has_eop:
-                self.bus.endofpacket.value = random.getrandbits(len(self.bus.endofpacket))
+                self.bus.endofpacket.value = self.rng.getrandbits(len(self.bus.endofpacket))
             if self.has_empty:
-                self.bus.empty.value = random.randrange(0, max(1, self.symbols_per_beat))
+                self.bus.empty.value = self.rng.randrange(0, max(1, self.symbols_per_beat))
             if self.has_error:
-                self.bus.error.value = random.getrandbits(len(self.bus.error))
+                self.bus.error.value = self.rng.getrandbits(len(self.bus.error))
             if self.has_channel:
-                self.bus.channel.value = random.getrandbits(len(self.bus.channel))
+                self.bus.channel.value = self.rng.getrandbits(len(self.bus.channel))
 
         else:
             bit = 0 if int(idle_value) == 0 else 1
