@@ -6,6 +6,7 @@
 from collections import deque
 from dataclasses import dataclass
 import logging
+from operator import index
 import random
 from typing import Callable
 
@@ -271,6 +272,11 @@ class AvalonMMMasterBFM:
     waitrequest, readdatavalid, byteenable, and burstcount signals. It
     intentionally stays below UVM level so tests can use it directly or wrap it
     in a pyuvm driver later.
+
+    Without waitrequest, read_wait_time/write_wait_time specify extra request
+    cycles before acceptance (Avalon timingUnits=Cycles). They default to zero
+    and cannot be combined with a waitrequest signal. read_response_latency
+    instead delays data sampling after acceptance.
     """
 
     def __init__(
@@ -280,6 +286,8 @@ class AvalonMMMasterBFM:
         reset=None,
         *,
         read_response_latency=0,
+        read_wait_time=0,
+        write_wait_time=0,
         default_byteenable=None,
         packet_logging=False,
         packet_log_level=logging.INFO,
@@ -290,6 +298,8 @@ class AvalonMMMasterBFM:
         self.label = _bus_label(bus)
         self.log = logging.getLogger(f"cocotb.{self.label}.master")
         self.read_response_latency = int(read_response_latency)
+        self.read_wait_time = index(read_wait_time)
+        self.write_wait_time = index(write_wait_time)
         self.default_byteenable = default_byteenable
         self.packet_logging = bool(packet_logging)
         self.packet_log_level = _normalize_log_level(packet_log_level)
@@ -298,6 +308,12 @@ class AvalonMMMasterBFM:
             raise ValueError(
                 f"{self.label}: Avalon-MM read_response_latency must be non-negative"
             )
+        if self.read_wait_time < 0 or self.write_wait_time < 0:
+            raise ValueError("Avalon-MM fixed wait times must be non-negative")
+        if self.bus.waitrequest is not None and (
+            self.read_wait_time or self.write_wait_time
+        ):
+            raise ValueError("Avalon-MM fixed wait times require a bus without waitrequest")
 
     @classmethod
     def from_prefix(cls, entity, prefix, clock, reset=None, **kwargs):
@@ -463,15 +479,18 @@ class AvalonMMMasterBFM:
 
     async def _wait_accepted(self, timeout_cycles, kind="access", address=None):
         cycles = 0
+        fixed_wait = self.read_wait_time if kind == "read" else self.write_wait_time
 
         while True:
             await RisingEdge(self.clock)
 
-            if self.bus.waitrequest is None or not _read_bool(
-                self.bus.waitrequest,
-                "waitrequest",
-                label=self.label,
-            ):
+            if self.bus.waitrequest is None:
+                accepted = cycles >= fixed_wait
+            else:
+                accepted = not _read_bool(
+                    self.bus.waitrequest, "waitrequest", label=self.label,
+                )
+            if accepted:
                 return
 
             cycles += 1
@@ -481,7 +500,7 @@ class AvalonMMMasterBFM:
                     "unknown" if address is None else f"0x{int(address):X}"
                 )
                 raise TimeoutError(
-                    f"{self.label}: Avalon-MM {kind} waitrequest timeout "
+                    f"{self.label}: Avalon-MM {kind} acceptance timeout "
                     f"at address {address_text}"
                 )
 
